@@ -1,0 +1,333 @@
+name: Build Small Magic APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Generate Android project
+        run: |
+          set -e
+          mkdir -p magic/app/src/main/java/com/dia/smallmagic magic/app/src/main/assets
+
+          cat > magic/settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "SmallMagic"
+          include ':app'
+          EOF
+
+          cat > magic/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.3.2' apply false
+          }
+          EOF
+
+          cat > magic/gradle.properties <<'EOF'
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2g
+          EOF
+
+          cat > magic/app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.dia.smallmagic'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.dia.smallmagic'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          dependencies {
+              implementation 'androidx.webkit:webkit:1.10.0'
+          }
+          EOF
+
+          cat > magic/app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:label="Small Magic"
+                  android:icon="@android:drawable/sym_def_app_icon"
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:screenOrientation="portrait"
+                      android:configChanges="orientation|screenSize|keyboardHidden|screenLayout">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > magic/app/src/main/java/com/dia/smallmagic/MainActivity.java <<'EOF'
+          package com.dia.smallmagic;
+
+          import android.app.Activity;
+          import android.graphics.Color;
+          import android.os.Bundle;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import androidx.webkit.WebViewAssetLoader;
+
+          public class MainActivity extends Activity {
+              private WebView web;
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  web = new WebView(this);
+                  web.setBackgroundColor(Color.BLACK);
+                  web.setKeepScreenOn(true);
+                  web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
+                  setContentView(web);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setAllowFileAccess(false);
+                  s.setMediaPlaybackRequiresUserGesture(false);
+                  final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
+                          .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                          .build();
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                          return loader.shouldInterceptRequest(r.getUrl());
+                      }
+                  });
+                  web.loadUrl("https://appassets.androidplatform.net/assets/index.html");
+              }
+
+              @Override
+              protected void onPause() {
+                  super.onPause();
+                  web.onPause();
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  web.onResume();
+              }
+          }
+          EOF
+
+          cat > magic/app/src/main/assets/index.html <<'EOF'
+          <!DOCTYPE html>
+          <html><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+          <style>html,body{margin:0;height:100%;overflow:hidden;background:#000;touch-action:none;-webkit-user-select:none;user-select:none}canvas{display:block;width:100%;height:100%}</style>
+          </head><body><canvas id="c"></canvas>
+          <script>
+          var cv=document.getElementById('c'),g=cv.getContext('2d'),W=0,H=0,DPR=Math.min(window.devicePixelRatio||1,2);
+          function rs(){W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;g.setTransform(DPR,0,0,DPR,0,0)}
+          rs();addEventListener('resize',rs);
+          var AR=(navigator.language||'').toLowerCase().indexOf('ar')==0;
+          var TX=AR?{hp:'الصحة',lv:'المستوى',kills:'القتلى',over:'انتهت اللعبة',tap:'المس الشاشة للعب مرة أخرى',up:'اختر ترقية',start:'المس للبدء',title:'سمول ماجيك',hint:'اسحب بإصبعك للتحرك. السحر يُطلق تلقائياً'}:{hp:'HP',lv:'Lv',kills:'Kills',over:'Game Over',tap:'Tap to play again',up:'Choose an upgrade',start:'Tap to start',title:'Small Magic',hint:'Drag to move. Magic fires automatically'};
+          var UP=[
+           {n:'Fire power|قوة النار',f:function(){S.dmg*=1.3}},
+           {n:'Faster casting|إطلاق أسرع',f:function(){S.rate*=0.8}},
+           {n:'Extra bolt|كرة سحر إضافية',f:function(){S.cnt++}},
+           {n:'Swift boots|سرعة أكبر',f:function(){S.spd*=1.12}},
+           {n:'Stronger magnet|مغناطيس أقوى',f:function(){S.magnet*=1.5}},
+           {n:'Orbiting orb|كرة مدارية',f:function(){S.orbs++}},
+           {n:'Heal and +20 max HP|شفاء و+20 صحة',f:function(){S.mhp+=20;S.hp=S.mhp}}
+          ];
+          function nm(u){var p=u.n.split('|');return AR?p[1]:p[0]}
+          function rnd(a,b){return a+Math.random()*(b-a)}
+          function dist(a,b,c,d){return Math.hypot(a-c,b-d)}
+          var S,js=null,keys={};
+          function init(){S={x:0,y:0,hp:100,mhp:100,spd:150,lv:1,xp:0,need:4,dmg:14,cd:0,rate:0.7,cnt:1,magnet:70,orbs:0,orbA:0,inv:0,t:0,kills:0,en:[],bl:[],gm:[],sp:0,mode:'start',ot:0,cards:[]}}
+          function tap(x,y){
+           if(S.mode=='start'){S.mode='play'}
+           else if(S.mode=='over'&&S.ot>0.7){init();S.mode='play'}
+           else if(S.mode=='up'){S.cards.forEach(function(c){if(S.mode=='up'&&x>c.x&&x<c.x+c.w&&y>c.y&&y<c.y+c.h){c.u.f();S.mode='play';js=null}})}
+          }
+          cv.addEventListener('touchstart',function(e){e.preventDefault();var t=e.changedTouches[0];tap(t.clientX,t.clientY);if(S.mode=='play'&&!js)js={id:t.identifier,x0:t.clientX,y0:t.clientY,x:t.clientX,y:t.clientY}},{passive:false});
+          cv.addEventListener('touchmove',function(e){e.preventDefault();for(var i=0;i<e.changedTouches.length;i++){var t=e.changedTouches[i];if(js&&t.identifier==js.id){js.x=t.clientX;js.y=t.clientY}}},{passive:false});
+          function tend(e){for(var i=0;i<e.changedTouches.length;i++){if(js&&e.changedTouches[i].identifier==js.id)js=null}}
+          cv.addEventListener('touchend',tend);cv.addEventListener('touchcancel',tend);
+          addEventListener('keydown',function(e){keys[e.key.toLowerCase()]=1;if(S.mode!='play')tap(-1,-1)});
+          addEventListener('keyup',function(e){keys[e.key.toLowerCase()]=0});
+          function spawn(){
+           var a=rnd(0,6.2832),d=Math.max(W,H)*0.65+rnd(0,80),bat=S.t>40&&Math.random()<0.3;
+           var hp=(6+S.t*0.18)*(bat?0.6:1);
+           S.en.push({x:S.x+Math.cos(a)*d,y:S.y+Math.sin(a)*d,hp:hp,r:bat?10:14,sp:bat?95:45+Math.min(S.t*0.4,40),bat:bat,fl:0,oc:0});
+          }
+          function levelUp(){
+           S.lv++;S.xp-=S.need;S.need=Math.floor(S.need*1.4+3);S.mode='up';js=null;
+           var pool=UP.slice(),cs=[];
+           for(var i=0;i<3;i++){cs.push(pool.splice(Math.floor(Math.random()*pool.length),1)[0])}
+           var w=W-48,h=76,y0=H/2-130;
+           S.cards=cs.map(function(u,i){return{u:u,x:24,y:y0+i*(h+14),w:w,h:h}});
+          }
+          function upd(dt){
+           S.t+=dt;if(S.inv>0)S.inv-=dt;
+           var vx=0,vy=0,i,j,k;
+           if(js){var dx=js.x-js.x0,dy=js.y-js.y0,l=Math.hypot(dx,dy);if(l>6){var m=Math.min(l,60)/60;vx=dx/l*m;vy=dy/l*m}}
+           if(keys.a||keys.arrowleft)vx-=1;if(keys.d||keys.arrowright)vx+=1;
+           if(keys.w||keys.arrowup)vy-=1;if(keys.s||keys.arrowdown)vy+=1;
+           var vl=Math.hypot(vx,vy);if(vl>1){vx/=vl;vy/=vl}
+           S.x+=vx*S.spd*dt;S.y+=vy*S.spd*dt;
+           S.sp-=dt;
+           if(S.sp<=0){S.sp=Math.max(0.15,1.1-S.t*0.005);var n=1+Math.floor(S.t/45);for(i=0;i<n&&S.en.length<160;i++)spawn()}
+           S.cd-=dt;
+           if(S.cd<=0&&S.en.length){
+            var best=null,bd=420;
+            S.en.forEach(function(e){var d=dist(e.x,e.y,S.x,S.y);if(d<bd){bd=d;best=e}});
+            if(best){var a=Math.atan2(best.y-S.y,best.x-S.x);
+             for(i=0;i<S.cnt;i++){var aa=a+(i-(S.cnt-1)/2)*0.2;S.bl.push({x:S.x,y:S.y,vx:Math.cos(aa)*400,vy:Math.sin(aa)*400,life:1.2})}
+             S.cd=S.rate}
+           }
+           for(i=S.bl.length-1;i>=0;i--){
+            var b=S.bl[i];b.x+=b.vx*dt;b.y+=b.vy*dt;b.life-=dt;var hit=false;
+            for(j=0;j<S.en.length;j++){var e=S.en[j];if(dist(b.x,b.y,e.x,e.y)<e.r+5){e.hp-=S.dmg;e.fl=0.1;hit=true;break}}
+            if(hit||b.life<=0)S.bl.splice(i,1);
+           }
+           S.orbA+=dt*2.5;
+           for(i=S.en.length-1;i>=0;i--){
+            var e2=S.en[i],a2=Math.atan2(S.y-e2.y,S.x-e2.x);
+            e2.x+=Math.cos(a2)*e2.sp*dt;e2.y+=Math.sin(a2)*e2.sp*dt;
+            if(e2.fl>0)e2.fl-=dt;if(e2.oc>0)e2.oc-=dt;
+            if(dist(e2.x,e2.y,S.x,S.y)<e2.r+12&&S.inv<=0){S.hp-=e2.bat?6:8;S.inv=0.6}
+            for(k=0;k<S.orbs;k++){var oa=S.orbA+k*6.2832/S.orbs,ox=S.x+Math.cos(oa)*58,oy=S.y+Math.sin(oa)*58;
+             if(e2.oc<=0&&dist(ox,oy,e2.x,e2.y)<e2.r+9){e2.hp-=S.dmg*0.8;e2.oc=0.35;e2.fl=0.1}}
+            if(e2.hp<=0){S.kills++;S.gm.push({x:e2.x,y:e2.y,v:e2.bat?3:1});S.en.splice(i,1)}
+            else if(dist(e2.x,e2.y,S.x,S.y)>1400)S.en.splice(i,1);
+           }
+           for(i=S.gm.length-1;i>=0;i--){
+            var gm=S.gm[i],d2=dist(gm.x,gm.y,S.x,S.y);
+            if(d2<S.magnet){var a3=Math.atan2(S.y-gm.y,S.x-gm.x);gm.x+=Math.cos(a3)*300*dt;gm.y+=Math.sin(a3)*300*dt}
+            if(d2<14){S.xp+=gm.v;S.gm.splice(i,1)}
+           }
+           if(S.xp>=S.need)levelUp();
+           if(S.hp<=0){S.mode='over';S.ot=0;js=null}
+          }
+          function txt(s,x,y,sz,col,al){g.font='bold '+sz+'px sans-serif';g.fillStyle=col||'#fff';g.textAlign=al||'center';g.fillText(s,x,y)}
+          function draw(){
+           g.fillStyle='#0b0617';g.fillRect(0,0,W,H);
+           g.save();g.translate(W/2-S.x,H/2-S.y);
+           g.strokeStyle='#1d1138';g.lineWidth=1;
+           var x0=Math.floor((S.x-W/2)/80)*80,y0=Math.floor((S.y-H/2)/80)*80;
+           g.beginPath();
+           for(var x=x0;x<=x0+W+80;x+=80){g.moveTo(x,y0);g.lineTo(x,y0+H+80)}
+           for(var y=y0;y<=y0+H+80;y+=80){g.moveTo(x0,y);g.lineTo(x0+W+80,y)}
+           g.stroke();
+           S.gm.forEach(function(m){g.fillStyle=m.v>1?'#f0abfc':'#22d3ee';g.beginPath();g.moveTo(m.x,m.y-6);g.lineTo(m.x+5,m.y);g.lineTo(m.x,m.y+6);g.lineTo(m.x-5,m.y);g.fill()});
+           S.en.forEach(function(e){
+            g.fillStyle=e.fl>0?'#fff':(e.bat?'#e11d48':'#4ade80');
+            g.beginPath();g.arc(e.x,e.y,e.r,0,6.2832);g.fill();
+            if(e.bat){g.beginPath();g.moveTo(e.x-e.r,e.y);g.lineTo(e.x-e.r-9,e.y-8);g.lineTo(e.x-e.r+2,e.y-3);g.moveTo(e.x+e.r,e.y);g.lineTo(e.x+e.r+9,e.y-8);g.lineTo(e.x+e.r-2,e.y-3);g.fill()}
+            g.fillStyle='#000';g.beginPath();g.arc(e.x-4,e.y-3,2.2,0,6.2832);g.arc(e.x+4,e.y-3,2.2,0,6.2832);g.fill();
+           });
+           S.bl.forEach(function(b){g.fillStyle='#fde047';g.shadowColor='#f59e0b';g.shadowBlur=10;g.beginPath();g.arc(b.x,b.y,5,0,6.2832);g.fill();g.shadowBlur=0});
+           for(var k=0;k<S.orbs;k++){var oa=S.orbA+k*6.2832/S.orbs;g.fillStyle='#93c5fd';g.shadowColor='#3b82f6';g.shadowBlur=12;g.beginPath();g.arc(S.x+Math.cos(oa)*58,S.y+Math.sin(oa)*58,8,0,6.2832);g.fill();g.shadowBlur=0}
+           if(!(S.inv>0&&Math.floor(S.t*20)%2==0)){
+            g.fillStyle='#c4b5fd';g.beginPath();g.arc(S.x,S.y,12,0,6.2832);g.fill();
+            g.fillStyle='#6d28d9';g.beginPath();g.moveTo(S.x-14,S.y-6);g.lineTo(S.x+14,S.y-6);g.lineTo(S.x,S.y-30);g.fill();
+            g.fillStyle='#000';g.beginPath();g.arc(S.x-4,S.y+1,1.8,0,6.2832);g.arc(S.x+4,S.y+1,1.8,0,6.2832);g.fill();
+           }
+           g.restore();
+           if(js&&S.mode=='play'){var dx=js.x-js.x0,dy=js.y-js.y0,l=Math.hypot(dx,dy),m=l>60?60/l:1;
+            g.strokeStyle='#8b5cf6';g.lineWidth=2;g.beginPath();g.arc(js.x0,js.y0,60,0,6.2832);g.stroke();
+            g.fillStyle='#8b5cf688';g.beginPath();g.arc(js.x0+dx*m,js.y0+dy*m,24,0,6.2832);g.fill()}
+           g.fillStyle='#2d1a52';g.fillRect(0,0,W,6);g.fillStyle='#8b5cf6';g.fillRect(0,0,W*Math.min(S.xp/S.need,1),6);
+           g.fillStyle='#3b0a1a';g.fillRect(12,16,W*0.4,12);g.fillStyle='#ef4444';g.fillRect(12,16,W*0.4*Math.max(S.hp,0)/S.mhp,12);
+           var sec=Math.floor(S.t),tm=Math.floor(sec/60)+':'+('0'+sec%60).slice(-2);
+           txt(TX.lv+' '+S.lv,12,50,16,'#c4b5fd','left');
+           txt(tm,W/2,50,18,'#fff','center');
+           txt(TX.kills+' '+S.kills,W-12,50,16,'#c4b5fd','right');
+           if(S.mode=='start'){
+            g.fillStyle='#000000bb';g.fillRect(0,0,W,H);
+            txt(TX.title,W/2,H/2-40,44,'#c4b5fd');
+            txt(TX.start,W/2,H/2+10,22,'#fff');
+            txt(TX.hint,W/2,H/2+50,15,'#a78bfa');
+           }
+           if(S.mode=='up'){
+            g.fillStyle='#000000cc';g.fillRect(0,0,W,H);
+            txt(TX.up,W/2,H/2-160,26,'#fde047');
+            S.cards.forEach(function(c){
+             g.fillStyle='#1a0f33';g.fillRect(c.x,c.y,c.w,c.h);g.strokeStyle='#8b5cf6';g.lineWidth=2;g.strokeRect(c.x,c.y,c.w,c.h);
+             txt(nm(c.u),c.x+c.w/2,c.y+c.h/2+7,20,'#fff');
+            });
+           }
+           if(S.mode=='over'){
+            g.fillStyle='#000000cc';g.fillRect(0,0,W,H);
+            txt(TX.over,W/2,H/2-50,40,'#ef4444');
+            txt(tm+'  |  '+TX.kills+' '+S.kills+'  |  '+TX.lv+' '+S.lv,W/2,H/2,18,'#fff');
+            if(S.ot>0.7)txt(TX.tap,W/2,H/2+50,20,'#c4b5fd');
+           }
+          }
+          var last=0;
+          function loop(ts){
+           requestAnimationFrame(loop);
+           var dt=Math.min((ts-last)/1000,0.05);last=ts;
+           if(S.mode=='play')upd(dt);else if(S.mode=='over')S.ot+=dt;
+           draw();
+          }
+          init();requestAnimationFrame(loop);
+          </script></body></html>
+          EOF
+
+      - name: Build APK
+        working-directory: magic
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Small-Magic-APK
+          path: magic/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish APK to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp magic/app/build/outputs/apk/debug/app-debug.apk Small-Magic.apk
+          gh release delete latest-magic --yes --cleanup-tag || true
+          gh release create latest-magic Small-Magic.apk --target "$GITHUB_SHA" --title "Small Magic" --notes "Debug APK built by GitHub Actions"
