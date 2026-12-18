@@ -1,0 +1,417 @@
+name: Build DIA GAME AI 3D APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Generate Android project
+        run: |
+          set -e
+          mkdir -p app/src/main/java/com/dia/gameai3d app/src/main/assets
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "DIAGameAI3D"
+          include ':app'
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.3.2' apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2g
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.dia.gameai3d'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.dia.gameai3d'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          dependencies {
+              implementation 'androidx.webkit:webkit:1.10.0'
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application
+                  android:label="DIA GAME AI 3D"
+                  android:icon="@android:drawable/sym_def_app_icon"
+                  android:usesCleartextTraffic="false"
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden|screenLayout">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/dia/gameai3d/MainActivity.java <<'EOF'
+          package com.dia.gameai3d;
+
+          import android.app.Activity;
+          import android.graphics.Color;
+          import android.os.Bundle;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import androidx.webkit.WebViewAssetLoader;
+          import java.io.ByteArrayOutputStream;
+          import java.io.InputStream;
+          import java.io.OutputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import org.json.JSONObject;
+
+          public class MainActivity extends Activity {
+              private WebView web;
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  web = new WebView(this);
+                  web.setBackgroundColor(Color.BLACK);
+                  setContentView(web);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setAllowFileAccess(false);
+                  s.setMediaPlaybackRequiresUserGesture(false);
+                  final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
+                          .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                          .build();
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                          return loader.shouldInterceptRequest(r.getUrl());
+                      }
+                  });
+                  web.addJavascriptInterface(new Bridge(), "Android");
+                  web.loadUrl("https://appassets.androidplatform.net/assets/index.html");
+              }
+
+              class Bridge {
+                  @JavascriptInterface
+                  public void post(final String id, final String url, final String key, final String body) {
+                      new Thread(new Runnable() {
+                          @Override
+                          public void run() {
+                              String res;
+                              boolean ok = true;
+                              try {
+                                  HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                                  c.setRequestMethod("POST");
+                                  c.setConnectTimeout(30000);
+                                  c.setReadTimeout(180000);
+                                  c.setDoOutput(true);
+                                  c.setRequestProperty("Content-Type", "application/json");
+                                  if (key != null && key.length() > 0) {
+                                      c.setRequestProperty("Authorization", "Bearer " + key);
+                                  }
+                                  OutputStream o = c.getOutputStream();
+                                  o.write(body.getBytes("UTF-8"));
+                                  o.close();
+                                  int code = c.getResponseCode();
+                                  InputStream in = code < 400 ? c.getInputStream() : c.getErrorStream();
+                                  ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                                  byte[] buf = new byte[8192];
+                                  int n;
+                                  while (in != null && (n = in.read(buf)) > 0) {
+                                      bo.write(buf, 0, n);
+                                  }
+                                  res = bo.toString("UTF-8");
+                                  if (code >= 400) {
+                                      ok = false;
+                                      res = "HTTP " + code + ": " + res;
+                                  }
+                              } catch (Exception e) {
+                                  ok = false;
+                                  res = String.valueOf(e);
+                              }
+                              final String js = "window.onNative(" + JSONObject.quote(id) + "," + ok + "," + JSONObject.quote(res) + ")";
+                              runOnUiThread(new Runnable() {
+                                  @Override
+                                  public void run() {
+                                      web.evaluateJavascript(js, null);
+                                  }
+                              });
+                          }
+                      }).start();
+                  }
+              }
+
+              @Override
+              public void onBackPressed() {
+                  web.evaluateJavascript("window.onBack?window.onBack():'exit'", new android.webkit.ValueCallback<String>() {
+                      @Override
+                      public void onReceiveValue(String v) {
+                          if (v == null || v.contains("exit")) {
+                              MainActivity.super.onBackPressed();
+                          }
+                      }
+                  });
+              }
+          }
+          EOF
+
+          cat > app/src/main/assets/demo.html <<'EOF'
+          <!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+          <style>html,body{margin:0;height:100%;overflow:hidden;background:#000;touch-action:none}canvas{display:block}#h{position:fixed;top:10px;left:14px;color:#c4a1ff;font:bold 20px sans-serif}#jo{position:fixed;left:24px;bottom:24px;width:120px;height:120px;border-radius:50%;background:#8b5cf633;border:2px solid #8b5cf6}#kn{position:absolute;left:40px;top:40px;width:40px;height:40px;border-radius:50%;background:#8b5cf6}</style></head><body>
+          <div id="h">0</div><div id="jo"><div id="kn"></div></div>
+          <script src="https://appassets.androidplatform.net/assets/three.min.js"></script>
+          <script>
+          var r=new THREE.WebGLRenderer({antialias:true});r.setSize(innerWidth,innerHeight);document.body.appendChild(r.domElement);
+          var sc=new THREE.Scene();sc.background=new THREE.Color(0x07030f);sc.fog=new THREE.Fog(0x07030f,15,50);
+          var cam=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,0.1,100);
+          sc.add(new THREE.AmbientLight(0x8866cc,0.8));
+          var dl=new THREE.DirectionalLight(0xffffff,0.9);dl.position.set(5,10,5);sc.add(dl);
+          var g=new THREE.Mesh(new THREE.PlaneGeometry(60,60),new THREE.MeshStandardMaterial({color:0x1a0a33}));g.rotation.x=-Math.PI/2;sc.add(g);
+          sc.add(new THREE.GridHelper(60,30,0x8b5cf6,0x3b1d6e));
+          var p=new THREE.Mesh(new THREE.SphereGeometry(0.6,24,24),new THREE.MeshStandardMaterial({color:0xa78bfa}));p.position.y=0.6;sc.add(p);
+          var gems=[];
+          function rp(m){m.position.set((Math.random()-0.5)*40,0.8,(Math.random()-0.5)*40)}
+          for(var i=0;i<12;i++){var m=new THREE.Mesh(new THREE.OctahedronGeometry(0.5),new THREE.MeshStandardMaterial({color:0xfacc15,emissive:0x665500}));rp(m);sc.add(m);gems.push(m)}
+          var score=0,ix=0,iz=0,jo=document.getElementById('jo'),kn=document.getElementById('kn');
+          function mv(e){e.preventDefault();var t=e.touches[0],b=jo.getBoundingClientRect();var x=(t.clientX-b.left-60)/60,y=(t.clientY-b.top-60)/60;var l=Math.hypot(x,y);if(l>1){x/=l;y/=l}ix=x;iz=y;kn.style.left=(40+x*40)+'px';kn.style.top=(40+y*40)+'px'}
+          jo.addEventListener('touchstart',mv);jo.addEventListener('touchmove',mv);
+          jo.addEventListener('touchend',function(){ix=0;iz=0;kn.style.left='40px';kn.style.top='40px'});
+          var t0=0;
+          function loop(t){requestAnimationFrame(loop);var d=Math.min((t-t0)/1000,0.05);t0=t;
+          p.position.x=Math.max(-29,Math.min(29,p.position.x+ix*9*d));
+          p.position.z=Math.max(-29,Math.min(29,p.position.z+iz*9*d));
+          gems.forEach(function(m){m.rotation.y+=d*2;if(m.position.distanceTo(p.position)<1.2){rp(m);score++;document.getElementById('h').textContent='\u2605 '+score}});
+          cam.position.set(p.position.x,9,p.position.z+9);cam.lookAt(p.position);r.render(sc,cam)}
+          requestAnimationFrame(loop);
+          addEventListener('resize',function(){r.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()});
+          </script></body></html>
+          EOF
+
+          cat > app/src/main/assets/index.html <<'EOF'
+          <!DOCTYPE html>
+          <html lang="ar" dir="rtl"><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+          <title>DIA GAME AI 3D</title>
+          <style>
+          :root{--p:#8b5cf6;--p2:#a78bfa;--bg:#000;--card:#110a20;--b:#2d1a52}
+          *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+          html,body{margin:0;height:100%;background:var(--bg);color:#eee;font-family:system-ui,sans-serif}
+          #app{display:flex;flex-direction:column;height:100%}
+          header{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--b)}
+          h1{margin:0;font-size:19px;letter-spacing:.5px;background:linear-gradient(90deg,#c4b5fd,#7c3aed);-webkit-background-clip:text;background-clip:text;color:transparent}
+          button{font:inherit;color:#fff;background:var(--p);border:0;border-radius:12px;padding:12px 16px}
+          button:disabled{opacity:.5}
+          button.g{background:transparent;border:1px solid var(--p);color:var(--p2)}
+          main{flex:1;overflow:auto;padding:16px}
+          section{display:none}
+          section.on{display:block}
+          label{display:block;color:var(--p2);font-size:14px}
+          textarea,input{width:100%;background:var(--card);color:#fff;border:1px solid var(--b);border-radius:12px;padding:12px;font:inherit;margin:6px 0 12px}
+          textarea{min-height:140px;resize:vertical}
+          .card{background:var(--card);border:1px solid var(--b);border-radius:14px;padding:12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+          .card span:first-child{overflow:hidden;text-overflow:ellipsis}
+          .chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+          .chips button{font-size:13px;padding:8px 12px}
+          nav{display:flex;border-top:1px solid var(--b)}
+          nav button{flex:1;border-radius:0;background:var(--bg);color:#8a7aa8;padding:14px 4px}
+          nav button.on{color:var(--p2);box-shadow:inset 0 2px 0 var(--p)}
+          #st,#st2{color:var(--p2);min-height:22px;margin:10px 0;white-space:pre-wrap;word-break:break-word}
+          #pl{position:fixed;inset:0;background:#000;display:none;flex-direction:column;z-index:9}
+          #pl.on{display:flex}
+          #bar{display:flex;gap:8px;padding:8px}
+          #fr{flex:1;border:0;width:100%}
+          </style></head><body>
+          <div id="app">
+          <header><h1>DIA GAME AI 3D</h1><button class="g" id="lg" onclick="tl()">EN</button></header>
+          <main>
+          <section id="s0" class="on">
+          <textarea id="desc" data-p="ph"></textarea>
+          <div class="chips" id="chips"></div>
+          <button id="go" style="width:100%" onclick="gen()" data-i="gen"></button>
+          <div id="st"></div>
+          <button class="g" style="width:100%" onclick="demo()" data-i="demo"></button>
+          </section>
+          <section id="s1"><div id="list"></div></section>
+          <section id="s2">
+          <label data-i="url"></label><input id="u" dir="ltr">
+          <label data-i="model"></label><input id="m" dir="ltr">
+          <label data-i="key"></label><input id="k" dir="ltr" type="password">
+          <button onclick="sv()" data-i="save"></button>
+          <button class="g" onclick="rs()" data-i="reset"></button>
+          <div id="st2"></div>
+          </section>
+          </main>
+          <nav>
+          <button class="on" data-i="create" onclick="tab(0)"></button>
+          <button data-i="projects" onclick="tab(1)"></button>
+          <button data-i="settings" onclick="tab(2)"></button>
+          </nav>
+          </div>
+          <div id="pl"><div id="bar"><button class="g" onclick="closeP()" data-i="back"></button><button class="g" onclick="rl()">&#8635;</button></div>
+          <iframe id="fr" sandbox="allow-scripts"></iframe></div>
+          <script>
+          var $=function(id){return document.getElementById(id)};
+          var L3='https://appassets.androidplatform.net/assets/three.min.js';
+          var SYS='You are an expert 3D game developer. Reply with ONE complete self-contained HTML document and nothing else (no markdown, no explanations). Use Three.js ONLY via this exact tag: <script src="'+L3+'"><\/script> (global THREE). No other external files, fonts or images. The game must run well on a phone: fullscreen canvas, handle window resize, requestAnimationFrame loop, on-screen touch controls (virtual joystick on the left and action buttons on the right, built with touch events), a score HUD, game over and restart. Use simple geometry and lighting. Keep it under 400 lines, bug-free and instantly playable. Follow the user description; the user may write in Arabic or English.';
+          var T={
+          ar:{create:'إنشاء',projects:'مشاريعي',settings:'الإعدادات',ph:'صف اللعبة التي تريدها... مثال: لعبة جمع جواهر في متاهة مظلمة',gen:'✨ إنشاء اللعبة',demo:'▶ تجربة لعبة جاهزة',busy:'جاري الإنشاء... قد يستغرق دقيقة',err:'فشل الإنشاء: ',none:'لا توجد مشاريع بعد',play:'تشغيل',del:'حذف',back:'رجوع',save:'حفظ',url:'رابط API (متوافق مع OpenAI)',model:'النموذج',key:'مفتاح API (اختياري)',saved:'تم الحفظ ✓',reset:'استعادة الافتراضي',ex:['لعبة جمع جواهر في متاهة','لعبة سباق سيارات في مدينة مستقبلية','لعبة إطلاق نار في الفضاء']},
+          en:{create:'Create',projects:'Projects',settings:'Settings',ph:'Describe your game... e.g. a gem collecting game in a dark maze',gen:'✨ Generate game',demo:'▶ Try built-in game',busy:'Generating... may take a minute',err:'Failed: ',none:'No projects yet',play:'Play',del:'Delete',back:'Back',save:'Save',url:'API URL (OpenAI-compatible)',model:'Model',key:'API key (optional)',saved:'Saved ✓',reset:'Reset defaults',ex:['Gem collecting game in a maze','Car racing in a futuristic city','Space shooter']}};
+          var lang=localStorage.getItem('lang')||'ar';
+          function t(k){return T[lang][k]}
+          function ui(){
+            document.documentElement.lang=lang;
+            document.documentElement.dir=lang=='ar'?'rtl':'ltr';
+            document.querySelectorAll('[data-i]').forEach(function(e){e.textContent=t(e.dataset.i)});
+            document.querySelectorAll('[data-p]').forEach(function(e){e.placeholder=t(e.dataset.p)});
+            $('lg').textContent=lang=='ar'?'EN':'ع';
+            var c=$('chips');c.innerHTML='';
+            t('ex').forEach(function(x){var b=document.createElement('button');b.className='g';b.textContent=x;b.onclick=function(){$('desc').value=x};c.appendChild(b)});
+            lst();
+          }
+          function tl(){lang=lang=='ar'?'en':'ar';localStorage.setItem('lang',lang);ui()}
+          function tab(i){
+            document.querySelectorAll('section').forEach(function(s,j){s.classList.toggle('on',j==i)});
+            document.querySelectorAll('nav button').forEach(function(b,j){b.classList.toggle('on',j==i)});
+            if(i==1)lst();
+            if(i==2)loadCfg();
+          }
+          var DEF={url:'https://text.pollinations.ai/openai',model:'openai',key:''};
+          function cfg(){try{return Object.assign({},DEF,JSON.parse(localStorage.getItem('cfg')||'{}'))}catch(e){return DEF}}
+          function loadCfg(){var c=cfg();$('u').value=c.url;$('m').value=c.model;$('k').value=c.key;$('st2').textContent=''}
+          function sv(){localStorage.setItem('cfg',JSON.stringify({url:$('u').value.trim(),model:$('m').value.trim(),key:$('k').value.trim()}));$('st2').textContent=t('saved')}
+          function rs(){localStorage.removeItem('cfg');loadCfg();$('st2').textContent=t('saved')}
+          function prj(){try{return JSON.parse(localStorage.getItem('prj')||'[]')}catch(e){return[]}}
+          function lst(){
+            var l=$('list');l.innerHTML='';var a=prj();
+            if(!a.length){l.textContent=t('none');return}
+            a.forEach(function(p){
+              var d=document.createElement('div');d.className='card';
+              var n=document.createElement('span');n.textContent=p.name;
+              var w=document.createElement('span');
+              var b=document.createElement('button');b.textContent=t('play');b.onclick=function(){play(p.html)};
+              var x=document.createElement('button');x.className='g';x.textContent=t('del');x.style.marginInlineStart='6px';
+              x.onclick=function(){localStorage.setItem('prj',JSON.stringify(prj().filter(function(q){return q.id!=p.id})));lst()};
+              w.appendChild(b);w.appendChild(x);d.appendChild(n);d.appendChild(w);l.appendChild(d);
+            });
+          }
+          var curHtml='';
+          function play(h){curHtml=h;$('fr').srcdoc=h;$('pl').classList.add('on')}
+          function closeP(){$('pl').classList.remove('on');$('fr').srcdoc=''}
+          function rl(){$('fr').srcdoc='';setTimeout(function(){$('fr').srcdoc=curHtml},50)}
+          window.onBack=function(){if($('pl').classList.contains('on')){closeP();return'ok'}return'exit'};
+          function demo(){
+            fetch('demo.html').then(function(r){return r.text()}).then(play).catch(function(e){$('st').textContent=t('err')+e.message});
+          }
+          var pend={};
+          function native(url,key,body){
+            return new Promise(function(res,rej){var id=''+Math.random();pend[id]=[res,rej];Android.post(id,url,key,body)});
+          }
+          window.onNative=function(id,ok,txt){var p=pend[id];delete pend[id];if(!p)return;if(ok)p[0](txt);else p[1](new Error(txt))};
+          function clean(h){
+            var m=h.match(/```(?:html)?\s*([\s\S]*?)```/);if(m)h=m[1];
+            h=h.trim();
+            if(!/<html|<script|<canvas/i.test(h))throw new Error('Invalid output');
+            h=h.replace(/https?:\/\/[^"']*three[^"']*\.js/gi,L3);
+            if(h.indexOf(L3)<0&&/THREE/.test(h))h='<script src="'+L3+'"><\/script>'+h;
+            if(!/<html/i.test(h))h='<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><style>html,body{margin:0;overflow:hidden;background:#000}</style></head><body>'+h+'</body></html>';
+            return h;
+          }
+          function gen(){
+            var d=$('desc').value.trim();if(!d)return;
+            var s=cfg();$('st').textContent=t('busy');$('go').disabled=true;
+            var body=JSON.stringify({model:s.model,messages:[{role:'system',content:SYS},{role:'user',content:d}]});
+            native(s.url,s.key,body).then(function(raw){
+              var txt=raw;
+              try{txt=JSON.parse(raw).choices[0].message.content}catch(e){}
+              var h=clean(txt);
+              var a=prj();a.unshift({id:Date.now(),name:d.slice(0,40),html:h});
+              try{localStorage.setItem('prj',JSON.stringify(a))}catch(e){}
+              $('st').textContent='';play(h);
+            }).catch(function(e){$('st').textContent=t('err')+e.message}).then(function(){$('go').disabled=false});
+          }
+          ui();loadCfg();
+          </script></body></html>
+          EOF
+
+      - name: Download Three.js
+        run: |
+          mkdir -p app/src/main/assets
+          curl -fL -o app/src/main/assets/three.min.js https://cdn.jsdelivr.net/npm/three@0.150.1/build/three.min.js
+          test "$(stat -c%s app/src/main/assets/three.min.js)" -gt 100000
+
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DIA-GAME-AI-3D-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish APK to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest app/build/outputs/apk/debug/app-debug.apk --target "$GITHUB_SHA" --title "DIA GAME AI 3D" --notes "Debug APK built by GitHub Actions"
