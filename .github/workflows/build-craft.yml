@@ -1,0 +1,481 @@
+name: Build DIA Craft APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Generate Android project
+        run: |
+          set -e
+          mkdir -p craft/app/src/main/java/com/dia/diacraft craft/app/src/main/assets
+
+          cat > craft/settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "DIACraft"
+          include ':app'
+          EOF
+
+          cat > craft/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.3.2' apply false
+          }
+          EOF
+
+          cat > craft/gradle.properties <<'EOF'
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2g
+          EOF
+
+          cat > craft/app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.dia.diacraft'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.dia.diacraft'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          dependencies {
+              implementation 'androidx.webkit:webkit:1.10.0'
+          }
+          EOF
+
+          cat > craft/app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:label="DIA Craft"
+                  android:icon="@android:drawable/sym_def_app_icon"
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:screenOrientation="landscape"
+                      android:configChanges="orientation|screenSize|keyboardHidden|screenLayout">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > craft/app/src/main/java/com/dia/diacraft/MainActivity.java <<'EOF'
+          package com.dia.diacraft;
+
+          import android.app.Activity;
+          import android.graphics.Color;
+          import android.os.Bundle;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import androidx.webkit.WebViewAssetLoader;
+
+          public class MainActivity extends Activity {
+              private WebView web;
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  web = new WebView(this);
+                  web.setBackgroundColor(Color.BLACK);
+                  web.setKeepScreenOn(true);
+                  web.setOverScrollMode(WebView.OVER_SCROLL_NEVER);
+                  setContentView(web);
+                  WebSettings s = web.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setAllowFileAccess(false);
+                  s.setMediaPlaybackRequiresUserGesture(false);
+                  final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
+                          .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                          .build();
+                  web.setWebViewClient(new WebViewClient() {
+                      @Override
+                      public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                          return loader.shouldInterceptRequest(r.getUrl());
+                      }
+                  });
+                  web.loadUrl("https://appassets.androidplatform.net/assets/index.html");
+              }
+
+              @Override
+              protected void onPause() {
+                  super.onPause();
+                  web.onPause();
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  web.onResume();
+              }
+          }
+          EOF
+
+          cat > craft/app/src/main/assets/index.html <<'EOF'
+          <!DOCTYPE html>
+          <html><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+          <style>
+          html,body{margin:0;height:100%;overflow:hidden;background:#000;touch-action:none;-webkit-user-select:none;user-select:none;font-family:sans-serif}
+          canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+          #cross{position:fixed;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;pointer-events:none}
+          #cross:before,#cross:after{content:"";position:absolute;background:#fff;mix-blend-mode:difference}
+          #cross:before{left:10px;top:0;width:2px;height:22px}
+          #cross:after{top:10px;left:0;height:2px;width:22px}
+          #jb{position:fixed;width:110px;height:110px;margin:-55px 0 0 -55px;border:2px solid #8b5cf6;border-radius:50%;display:none;pointer-events:none}
+          #jk{position:fixed;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:#8b5cf6aa;display:none;pointer-events:none}
+          .btn{position:fixed;right:22px;width:66px;height:66px;border-radius:50%;border:2px solid #a78bfa;background:#1a0f33cc;color:#fff;font-size:28px;display:flex;align-items:center;justify-content:center}
+          #bj{bottom:20px}#bb{bottom:96px;right:22px}#bp{bottom:20px;right:98px}
+          #hot{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);display:flex;background:#0008;border-radius:10px;padding:3px}
+          .slot{width:42px;height:42px;margin:3px;border:3px solid #fff4;border-radius:6px}
+          .slot.on{border-color:#a78bfa;box-shadow:0 0 8px #8b5cf6}
+          #intro{position:fixed;inset:0;background:#000c;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px}
+          #intro h1{margin:0 0 8px;font-size:40px;background:linear-gradient(90deg,#c4b5fd,#7c3aed);-webkit-background-clip:text;background-clip:text;color:transparent}
+          #intro p{margin:6px 0;color:#c4b5fd;font-size:16px;line-height:1.6}
+          </style></head><body>
+          <canvas id="c"></canvas>
+          <div id="cross"></div>
+          <div id="jb"></div><div id="jk"></div>
+          <div class="btn" id="bj">&#9650;</div>
+          <div class="btn" id="bb">&#9935;</div>
+          <div class="btn" id="bp">&#129521;</div>
+          <div id="hot"></div>
+          <div id="intro"><h1>DIA Craft</h1><p id="t1"></p><p id="t2"></p></div>
+          <script src="three.min.js"></script>
+          <script>
+          var $=function(i){return document.getElementById(i)};
+          var AR=(navigator.language||'').toLowerCase().indexOf('ar')==0;
+          $('t1').textContent=AR?'المس الشاشة للبدء':'Tap to start';
+          $('t2').textContent=AR?'اليسار: تحرك بالسحب. اليمين: اسحب للنظر. ▲ قفز، ⛏ هدم، 🧱 بناء. التعديلات تُحفظ تلقائياً.':'Left: drag to move. Right: drag to look. ▲ jump, ⛏ break, 🧱 place. Your edits are saved automatically.';
+          var CS=16,H=48,SEA=16,R=3;
+          var renderer=new THREE.WebGLRenderer({canvas:$('c'),antialias:false});
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));
+          var scene=new THREE.Scene(),SKY=0x9ad4ff;
+          scene.background=new THREE.Color(SKY);
+          scene.fog=new THREE.Fog(SKY,24,(R+0.5)*CS);
+          var camera=new THREE.PerspectiveCamera(70,1,0.1,120);
+          camera.rotation.order='YXZ';
+          function rs(){var w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix()}
+          rs();addEventListener('resize',rs);
+
+          function hash(x,y,s){var h=Math.imul(x|0,374761393)+Math.imul(y|0,668265263)+Math.imul(s|0,1442695041);h=Math.imul(h^(h>>>13),1274126177);h^=h>>>16;return (h>>>0)/4294967296}
+          function vnoise(x,y){var xi=Math.floor(x),yi=Math.floor(y),xf=x-xi,yf=y-yi,u=xf*xf*(3-2*xf),v=yf*yf*(3-2*yf);
+           var a=hash(xi,yi,1),b=hash(xi+1,yi,1),c=hash(xi,yi+1,1),d=hash(xi+1,yi+1,1);return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v}
+          function hgt(x,z){var n=vnoise(x/40,z/40)*0.6+vnoise(x/18,z/18)*0.3+vnoise(x/8,z/8)*0.1;return Math.floor(8+n*22)}
+
+          var chunks={},edits={};
+          try{edits=JSON.parse(localStorage.getItem('dc_edits')||'{}')}catch(e){edits={}}
+          function ck(cx,cz){return (cx+512)*1024+(cz+512)}
+          function getChunk(cx,cz){return chunks[ck(cx,cz)]}
+          function gen(c){
+           var d=new Uint8Array(CS*H*CS),mx=0,x,y,z,hs=[];
+           for(x=0;x<CS;x++)for(z=0;z<CS;z++){
+            var h=hgt(c.cx*CS+x,c.cz*CS+z);hs.push(h);if(h>mx)mx=h;
+            for(y=0;y<=h;y++){var t;
+             if(y==h)t=h<=SEA+1?6:1;else if(y>h-4)t=h<=SEA+1?6:2;else t=3;
+             d[(y*CS+z)*CS+x]=t}
+           }
+           for(x=2;x<=CS-3;x++)for(z=2;z<=CS-3;z++){
+            var wx=c.cx*CS+x,wz=c.cz*CS+z,h2=hs[x*CS+z];
+            if(h2>SEA+1&&hash(wx,wz,7)<0.015){
+             var th=4+Math.floor(hash(wx,wz,9)*2),lx,lz,ly,yy;
+             for(yy=1;yy<=th;yy++)d[((h2+yy)*CS+z)*CS+x]=4;
+             for(lx=-2;lx<=2;lx++)for(lz=-2;lz<=2;lz++)for(ly=th-1;ly<=th+1;ly++){
+              if(Math.abs(lx)+Math.abs(lz)>3)continue;
+              var i2=((h2+ly)*CS+(z+lz))*CS+(x+lx);if(d[i2]==0)d[i2]=5}
+             d[((h2+th+2)*CS+z)*CS+x]=5;
+             if(h2+th+2>mx)mx=h2+th+2;
+            }
+           }
+           var e=edits[ck(c.cx,c.cz)];
+           if(e){for(var k in e){d[+k]=e[k];var ey=Math.floor(+k/(CS*CS));if(ey>mx)mx=ey}}
+           c.d=d;c.top=Math.min(mx+1,H-1);
+          }
+          var FACES=[
+           {n:[1,0,0],s:0.8,v:[[1,0,0],[1,1,0],[1,1,1],[1,0,1]]},
+           {n:[-1,0,0],s:0.8,v:[[0,0,1],[0,1,1],[0,1,0],[0,0,0]]},
+           {n:[0,1,0],s:1,v:[[0,1,1],[1,1,1],[1,1,0],[0,1,0]]},
+           {n:[0,-1,0],s:0.5,v:[[0,0,0],[1,0,0],[1,0,1],[0,0,1]]},
+           {n:[0,0,1],s:0.65,v:[[1,0,1],[1,1,1],[0,1,1],[0,0,1]]},
+           {n:[0,0,-1],s:0.65,v:[[0,0,0],[0,1,0],[1,1,0],[1,0,0]]}
+          ];
+          function col(t,f){
+           if(t==1)return f==2?[0.36,0.67,0.24]:f==3?[0.45,0.33,0.2]:[0.43,0.42,0.22];
+           if(t==2)return [0.46,0.33,0.2];
+           if(t==3)return [0.5,0.5,0.53];
+           if(t==4)return (f==2||f==3)?[0.62,0.48,0.28]:[0.38,0.26,0.14];
+           if(t==5)return [0.22,0.52,0.2];
+           return [0.86,0.8,0.55];
+          }
+          function gb(x,y,z){
+           if(y<0)return 3;if(y>=H)return 0;
+           var cx=Math.floor(x/CS),cz=Math.floor(z/CS),c=chunks[ck(cx,cz)];
+           if(!c)return 0;
+           return c.d[(y*CS+(z-cz*CS))*CS+(x-cx*CS)];
+          }
+          function gs(x,y,z){
+           if(y<0)return true;if(y>=H)return false;
+           var cx=Math.floor(x/CS),cz=Math.floor(z/CS),c=chunks[ck(cx,cz)];
+           if(!c)return true;
+           return c.d[(y*CS+(z-cz*CS))*CS+(x-cx*CS)]!=0;
+          }
+          function nb(c,x,y,z){
+           if(y<0)return 1;if(y>=H)return 0;
+           if(x>=0&&x<CS&&z>=0&&z<CS)return c.d[(y*CS+z)*CS+x];
+           return gb(c.cx*CS+x,y,c.cz*CS+z);
+          }
+          var MAT=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
+          function buildMesh(c){
+           if(c.mesh){scene.remove(c.mesh);c.mesh.geometry.dispose();c.mesh=null}
+           var pos=[],cl=[],idx=[],n=0,d=c.d,bx=c.cx*CS,bz=c.cz*CS,x,y,z,f,i;
+           for(y=0;y<=c.top;y++)for(z=0;z<CS;z++)for(x=0;x<CS;x++){
+            var t=d[(y*CS+z)*CS+x];if(!t)continue;
+            for(f=0;f<6;f++){
+             var F=FACES[f];
+             if(nb(c,x+F.n[0],y+F.n[1],z+F.n[2]))continue;
+             var cc=col(t,f),v=(0.9+hash(bx+x,y*7+f,bz+z)*0.2)*F.s;
+             for(i=0;i<4;i++){var q=F.v[i];pos.push(bx+x+q[0],y+q[1],bz+z+q[2]);cl.push(cc[0]*v,cc[1]*v,cc[2]*v)}
+             idx.push(n,n+1,n+2,n,n+2,n+3);n+=4;
+            }
+           }
+           c.verts=n;
+           if(!n)return;
+           var g=new THREE.BufferGeometry();
+           g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(pos),3));
+           g.setAttribute('color',new THREE.BufferAttribute(new Float32Array(cl),3));
+           g.setIndex(new THREE.BufferAttribute(n>65000?new Uint32Array(idx):new Uint16Array(idx),1));
+           var m=new THREE.Mesh(g,MAT);
+           scene.add(m);c.mesh=m;
+          }
+          function load(cx,cz){var c={cx:cx,cz:cz,d:null,top:0,mesh:null,verts:0};chunks[ck(cx,cz)]=c;gen(c);buildMesh(c)}
+          function unload(c){if(c.mesh){scene.remove(c.mesh);c.mesh.geometry.dispose()}delete chunks[ck(c.cx,c.cz)]}
+          function updateChunks(){
+           var pcx=Math.floor(P.x/CS),pcz=Math.floor(P.z/CS),need=[],dx,dz,i;
+           var budget=getChunk(pcx,pcz)?1:6;
+           for(dx=-R;dx<=R;dx++)for(dz=-R;dz<=R;dz++){
+            if(dx*dx+dz*dz<=R*R+1&&!getChunk(pcx+dx,pcz+dz))need.push([dx*dx+dz*dz,pcx+dx,pcz+dz]);
+           }
+           need.sort(function(a,b){return a[0]-b[0]});
+           for(i=0;i<budget&&i<need.length;i++)load(need[i][1],need[i][2]);
+           for(var k in chunks){var c=chunks[k];if(Math.abs(c.cx-pcx)>R+1||Math.abs(c.cz-pcz)>R+1)unload(c)}
+          }
+          function rb(cx,cz){var c=getChunk(cx,cz);if(c)buildMesh(c)}
+          var saveT=0;
+          function dirty(){if(!saveT)saveT=setTimeout(saveAll,800)}
+          function saveAll(){saveT=0;try{localStorage.setItem('dc_edits',JSON.stringify(edits));localStorage.setItem('dc_pos',JSON.stringify([P.x,P.y,P.z,P.yaw]))}catch(e){}}
+          function setB(x,y,z,t){
+           if(y<=0||y>=H)return;
+           var cx=Math.floor(x/CS),cz=Math.floor(z/CS),c=getChunk(cx,cz);if(!c)return;
+           var lx=x-cx*CS,lz=z-cz*CS,i=(y*CS+lz)*CS+lx;
+           c.d[i]=t;if(y>c.top)c.top=y;
+           var k=ck(cx,cz);(edits[k]=edits[k]||{})[i]=t;dirty();
+           buildMesh(c);
+           if(lx==0)rb(cx-1,cz);if(lx==CS-1)rb(cx+1,cz);if(lz==0)rb(cx,cz-1);if(lz==CS-1)rb(cx,cz+1);
+          }
+
+          var P={x:8.5,y:hgt(8,8)+4,z:8.5,vx:0,vy:0,vz:0,yaw:0,pitch:0,on:false};
+          try{var sp=JSON.parse(localStorage.getItem('dc_pos')||'null');if(sp){P.x=sp[0];P.y=sp[1];P.z=sp[2];P.yaw=sp[3]||0}}catch(e){}
+          function coll(px,py,pz){
+           for(var x=Math.floor(px-0.3);x<=Math.floor(px+0.3);x++)
+            for(var y=Math.floor(py);y<=Math.floor(py+1.79);y++)
+             for(var z=Math.floor(pz-0.3);z<=Math.floor(pz+0.3);z++)
+              if(gs(x,y,z))return true;
+           return false;
+          }
+          var mt=null,lt=null,jumpReq=false,breaking=false,brkT=0,sel=0,started=false;
+          function step(dt){
+           var pk=getChunk(Math.floor(P.x/CS),Math.floor(P.z/CS));
+           if(!pk)return;
+           if(coll(P.x,P.y,P.z)){P.y+=0.25;P.vy=0;return}
+           var jx=0,jy=0;
+           if(mt){var dx=mt.x-mt.x0,dy=mt.y-mt.y0,l=Math.hypot(dx,dy);if(l>8){var m=Math.min(l,50)/50;jx=dx/l*m;jy=dy/l*m}}
+           var fx=-Math.sin(P.yaw),fz=-Math.cos(P.yaw),rx=Math.cos(P.yaw),rz=-Math.sin(P.yaw),sp=4.3;
+           P.vx=(jx*rx-jy*fx)*sp;P.vz=(jx*rz-jy*fz)*sp;
+           P.vy-=24*dt;if(P.vy<-50)P.vy=-50;
+           if(jumpReq&&P.on){P.vy=8.2;P.on=false}
+           var nx=P.x+P.vx*dt;if(!coll(nx,P.y,P.z))P.x=nx;
+           var nz=P.z+P.vz*dt;if(!coll(P.x,P.y,nz))P.z=nz;
+           var ny=P.y+P.vy*dt;
+           if(!coll(P.x,ny,P.z)){P.y=ny;P.on=false}
+           else{if(P.vy<0)P.on=true;P.vy=0}
+           if(P.y<-20){P.y=H;P.vy=0}
+          }
+          var dv=new THREE.Vector3();
+          function ray(){
+           camera.getWorldDirection(dv);
+           var ox=camera.position.x,oy=camera.position.y,oz=camera.position.z;
+           var x=Math.floor(ox),y=Math.floor(oy),z=Math.floor(oz),px=x,py=y,pz=z;
+           var sx=dv.x>0?1:-1,sy=dv.y>0?1:-1,sz=dv.z>0?1:-1;
+           var ddx=dv.x==0?Infinity:Math.abs(1/dv.x),ddy=dv.y==0?Infinity:Math.abs(1/dv.y),ddz=dv.z==0?Infinity:Math.abs(1/dv.z);
+           var tx=dv.x==0?Infinity:(dv.x>0?(x+1-ox):(ox-x))*ddx;
+           var ty=dv.y==0?Infinity:(dv.y>0?(y+1-oy):(oy-y))*ddy;
+           var tz=dv.z==0?Infinity:(dv.z>0?(z+1-oz):(oz-z))*ddz;
+           for(var i=0;i<40;i++){
+            if(gb(x,y,z)!=0)return i==0?null:{x:x,y:y,z:z,px:px,py:py,pz:pz};
+            px=x;py=y;pz=z;
+            if(tx<ty&&tx<tz){if(tx>6)break;x+=sx;tx+=ddx}
+            else if(ty<tz){if(ty>6)break;y+=sy;ty+=ddy}
+            else{if(tz>6)break;z+=sz;tz+=ddz}
+           }
+           return null;
+          }
+          function overlap(x,y,z){return P.x+0.3>x&&P.x-0.3<x+1&&P.y+1.8>y&&P.y<y+1&&P.z+0.3>z&&P.z-0.3<z+1}
+          function doBreak(){var h=ray();if(h&&h.y>0)setB(h.x,h.y,h.z,0)}
+          var HB=[1,2,3,4,5,6];
+          function doPlace(){
+           var h=ray();if(!h)return;
+           if(h.py<=0||h.py>=H||gb(h.px,h.py,h.pz)!=0||overlap(h.px,h.py,h.pz))return;
+           setB(h.px,h.py,h.pz,HB[sel]);
+          }
+
+          var hl=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004,1.004,1.004)),new THREE.LineBasicMaterial({color:0x000000}));
+          hl.visible=false;scene.add(hl);
+          var water=new THREE.Mesh(new THREE.PlaneGeometry(400,400),new THREE.MeshBasicMaterial({color:0x2a6fdb,transparent:true,opacity:0.6}));
+          water.rotation.x=-Math.PI/2;scene.add(water);
+
+          HB.forEach(function(t,i){
+           var d=document.createElement('div'),c=col(t,2);
+           d.className='slot'+(i==0?' on':'');
+           d.style.background='rgb('+Math.round(c[0]*255)+','+Math.round(c[1]*255)+','+Math.round(c[2]*255)+')';
+           d.addEventListener('touchstart',function(e){e.preventDefault();e.stopPropagation();sel=i;[].forEach.call($('hot').children,function(x,j){x.classList.toggle('on',j==i)})},{passive:false});
+           $('hot').appendChild(d);
+          });
+          function begin(){if(!started){started=true;$('intro').style.display='none'}}
+          $('intro').addEventListener('touchstart',function(e){e.preventDefault();begin()},{passive:false});
+          $('intro').addEventListener('click',begin);
+          function bind(id,down,up){
+           var el=$(id);
+           el.addEventListener('touchstart',function(e){e.preventDefault();e.stopPropagation();down()},{passive:false});
+           var u=function(e){e.preventDefault();e.stopPropagation();up()};
+           el.addEventListener('touchend',u,{passive:false});el.addEventListener('touchcancel',u,{passive:false});
+          }
+          bind('bj',function(){jumpReq=true},function(){jumpReq=false});
+          bind('bb',function(){doBreak();breaking=true;brkT=0.3},function(){breaking=false});
+          bind('bp',function(){doPlace()},function(){});
+          var cv=$('c');
+          function showJ(on){$('jb').style.display=$('jk').style.display=on?'block':'none'}
+          cv.addEventListener('touchstart',function(e){
+           e.preventDefault();begin();
+           for(var i=0;i<e.changedTouches.length;i++){
+            var t=e.changedTouches[i];
+            if(t.clientX<innerWidth/2){
+             if(!mt){mt={id:t.identifier,x0:t.clientX,y0:t.clientY,x:t.clientX,y:t.clientY};
+              $('jb').style.left=t.clientX+'px';$('jb').style.top=t.clientY+'px';$('jk').style.left=t.clientX+'px';$('jk').style.top=t.clientY+'px';showJ(true)}
+            }else if(!lt)lt={id:t.identifier,x:t.clientX,y:t.clientY};
+           }
+          },{passive:false});
+          cv.addEventListener('touchmove',function(e){
+           e.preventDefault();
+           for(var i=0;i<e.changedTouches.length;i++){
+            var t=e.changedTouches[i];
+            if(mt&&t.identifier==mt.id){
+             mt.x=t.clientX;mt.y=t.clientY;
+             var dx=mt.x-mt.x0,dy=mt.y-mt.y0,l=Math.hypot(dx,dy),m=l>50?50/l:1;
+             $('jk').style.left=(mt.x0+dx*m)+'px';$('jk').style.top=(mt.y0+dy*m)+'px';
+            }else if(lt&&t.identifier==lt.id){
+             P.yaw-=(t.clientX-lt.x)*0.006;
+             P.pitch-=(t.clientY-lt.y)*0.006;
+             if(P.pitch>1.5)P.pitch=1.5;if(P.pitch<-1.5)P.pitch=-1.5;
+             lt.x=t.clientX;lt.y=t.clientY;
+            }
+           }
+          },{passive:false});
+          function tend(e){
+           for(var i=0;i<e.changedTouches.length;i++){
+            var id=e.changedTouches[i].identifier;
+            if(mt&&id==mt.id){mt=null;showJ(false)}
+            if(lt&&id==lt.id)lt=null;
+           }
+          }
+          cv.addEventListener('touchend',tend);cv.addEventListener('touchcancel',tend);
+
+          var last=0,saveI=0;
+          function loop(ts){
+           requestAnimationFrame(loop);
+           var dt=Math.min((ts-last)/1000,0.05);last=ts;
+           updateChunks();
+           if(started){
+            step(dt);
+            if(breaking){brkT-=dt;if(brkT<=0){doBreak();brkT=0.25}}
+           }
+           camera.position.set(P.x,P.y+1.62,P.z);
+           camera.rotation.set(P.pitch,P.yaw,0);
+           water.position.set(P.x,SEA+0.85,P.z);
+           var h=ray();
+           if(h){hl.visible=true;hl.position.set(h.x+0.5,h.y+0.5,h.z+0.5)}else hl.visible=false;
+           saveI+=dt;if(saveI>5){saveI=0;dirty()}
+           renderer.render(scene,camera);
+          }
+          requestAnimationFrame(loop);
+          </script></body></html>
+          EOF
+
+      - name: Download Three.js
+        run: |
+          mkdir -p craft/app/src/main/assets
+          curl -fL -o craft/app/src/main/assets/three.min.js https://cdn.jsdelivr.net/npm/three@0.150.1/build/three.min.js
+          test "$(stat -c%s craft/app/src/main/assets/three.min.js)" -gt 100000
+
+      - name: Build APK
+        working-directory: craft
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DIA-Craft-APK
+          path: craft/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish APK to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp craft/app/build/outputs/apk/debug/app-debug.apk DIA-Craft.apk
+          gh release delete latest-craft --yes --cleanup-tag || true
+          gh release create latest-craft DIA-Craft.apk --target "$GITHUB_SHA" --title "DIA Craft" --notes "Debug APK built by GitHub Actions"
